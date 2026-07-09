@@ -1,19 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { Calendar, Users, Clock, Compass, CheckCircle2, ShieldCheck, Loader, AlertTriangle, CreditCard } from 'lucide-react';
+import { loadStripe } from '@stripe/stripe-js';
+import { Elements } from '@stripe/react-stripe-js';
+import StripePaymentForm from '../../components/StripePaymentForm';
 
+// Inicializar Stripe fuera del componente para evitar recreaciones
+const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY || 'pk_test_mock_key');
 const MOCK_VIAJES = [
-  { id: 1, titulo: 'Aventura Ecoturística en Pantanos de Centla', descripcion: 'Disfruta de un día completo explorando la reserva de biosfera. Incluye transportación, paseo guiado en lancha por Tres Brazos, entrada al museo del agua y comida típica a la orilla del río.', precio: 950.00, capacidad_maxima: 15, cupo_disponible: 15, duracion: '1 Día (8 horas)', fecha_salida: '2026-06-15', destino_titulo: 'Pantanos de Centla', destino_ubicacion: 'Centla, Tabasco' },
-  { id: 2, titulo: 'Tour Cacao, Chocolate y Ruinas Mayas', descripcion: 'Visita la majestuosa zona arqueológica de Comalcalco y luego adéntrate en una hacienda cacaotera para cosechar y preparar tu propio chocolate artesanal. Incluye cata guiada e almuerzo típico.', precio: 1200.00, capacidad_maxima: 20, cupo_disponible: 18, duracion: '1 Día (9 horas)', fecha_salida: '2026-06-20', destino_titulo: 'Ruta del Cacao', destino_ubicacion: 'Comalcalco, Tabasco' },
-  { id: 3, titulo: 'Fin de Semana Mágico en Tapijulapa y Villa Luz', descripcion: 'Escápate a la sierra. Incluye hospedaje en cabañas rústicas, caminata guiada por el pueblo, visita a la casa museo de Tomás Garrido en Villa Luz, baño en pozas sulfurosas y descenso en lancha.', precio: 2500.00, capacidad_maxima: 10, cupo_disponible: 8, duracion: '2 Días / 1 Noche', fecha_salida: '2026-06-27', destino_titulo: 'Tapijulapa Pueblo Mágico', destino_ubicacion: 'Tacotalpa, Tabasco' },
-  { id: 4, titulo: 'Ecoturismo Extremo en Agua Selva', descripcion: 'Para los amantes de la aventura. Senderismo guiado por la selva alta, rappel al lado de la imponente cascada de Las Flores, y exploración de vestigios arqueológicos prehispánicos de Malpasito.', precio: 1600.00, capacidad_maxima: 8, cupo_disponible: 5, duracion: '1 Día (10 horas)', fecha_salida: '2026-07-04', destino_titulo: 'Agua Selva', destino_ubicacion: 'Huimanguillo, Tabasco' }
+  { id: 1, destino_id: 1, titulo: 'Aventura Ecoturística en Pantanos de Centla', descripcion: 'Disfruta de un día completo explorando la reserva de biosfera. Incluye transportación, paseo guiado en lancha por Tres Brazos, entrada al museo del agua y comida típica a la orilla del río.', precio: 950.00, capacidad_maxima: 15, cupo_disponible: 15, duracion: '1 Día (8 horas)', fecha_salida: '2026-06-15', destino_titulo: 'Pantanos de Centla', destino_ubicacion: 'Centla, Tabasco', destino_imagen: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80' },
+  { id: 2, destino_id: 2, titulo: 'Tour Cacao, Chocolate y Ruinas Mayas', descripcion: 'Visita la majestuosa zona arqueológica de Comalcalco y luego adéntrate en una hacienda cacaotera para cosechar y preparar tu propio chocolate artesanal. Incluye cata guiada e almuerzo típico.', precio: 1200.00, capacidad_maxima: 20, cupo_disponible: 18, duracion: '1 Día (9 horas)', fecha_salida: '2026-06-20', destino_titulo: 'Ruta del Cacao', destino_ubicacion: 'Comalcalco, Tabasco', destino_imagen: 'https://images.unsplash.com/photo-1587132137056-bfbf0166836e?auto=format&fit=crop&w=600&q=80' },
+  { id: 3, destino_id: 3, titulo: 'Fin de Semana Mágico en Tapijulapa y Villa Luz', descripcion: 'Escápate a la sierra. Incluye hospedaje en cabañas rústicas, caminata guiada por el pueblo, visita a la casa museo de Tomás Garrido en Villa Luz, baño en pozas sulfurosas y descenso en lancha.', precio: 2500.00, capacidad_maxima: 10, cupo_disponible: 8, duracion: '2 Días / 1 Noche', fecha_salida: '2026-06-27', destino_titulo: 'Tapijulapa Pueblo Mágico', destino_ubicacion: 'Tacotalpa, Tabasco', destino_imagen: 'https://images.unsplash.com/photo-1473448912268-2022ce9509d8?auto=format&fit=crop&w=600&q=80' },
+  { id: 4, destino_id: 5, titulo: 'Ecoturismo Extremo en Agua Selva', descripcion: 'Para los amantes de la aventura. Senderismo guiado por la selva alta, rappel al lado de la imponente cascada de Las Flores, y exploración de vestigios arqueológicos prehispánicos de Malpasito.', precio: 1600.00, capacidad_maxima: 8, cupo_disponible: 5, duracion: '1 Día (10 horas)', fecha_salida: '2026-07-04', destino_titulo: 'Agua Selva', destino_ubicacion: 'Huimanguillo, Tabasco', destino_imagen: 'https://images.unsplash.com/photo-1501854140801-50d01698950b?auto=format&fit=crop&w=600&q=80' }
 ];
 
 const Reservaciones = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   
   const [viajes, setViajes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -24,12 +30,7 @@ const Reservaciones = () => {
   const [personas, setPersonas] = useState(1);
   const [bookingStep, setBookingStep] = useState('detalle'); // detalle -> pago -> completado
   const [reservaId, setReservaId] = useState(null);
-
-  // Estados de Tarjeta de Crédito (Simulación Stripe)
-  const [cardName, setCardName] = useState('');
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvv, setCardCvv] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
   const [paying, setPaying] = useState(false);
 
   useEffect(() => {
@@ -56,6 +57,30 @@ const Reservaciones = () => {
     loadViajes();
   }, []);
 
+  // Leer Deep Link y auto-abrir modal
+  useEffect(() => {
+    if (viajes.length > 0) {
+      const searchParams = new URLSearchParams(location.search);
+      const targetDestinoId = searchParams.get('destinoId');
+      
+      if (targetDestinoId) {
+        const viajeToBook = viajes.find(v => v.destino_id === Number(targetDestinoId));
+        if (viajeToBook && !selectedViaje) {
+          if (!user) {
+            alert('Debes iniciar sesión para realizar una reservación.');
+            navigate('/login');
+          } else {
+            setSelectedViaje(viajeToBook);
+            setPersonas(1);
+            setBookingStep('detalle');
+          }
+          // Limpiar la URL para evitar loop
+          navigate('/reservaciones', { replace: true });
+        }
+      }
+    }
+  }, [viajes, location.search, user, navigate, selectedViaje]);
+
   const handleStartBooking = (viaje) => {
     if (!user) {
       alert('Debes iniciar sesión para realizar una reservación.');
@@ -80,10 +105,12 @@ const Reservaciones = () => {
       
       let rId = null;
       let totalMonto = selectedViaje.precio * personas;
+      let cSecret = '';
 
       if (demoMode) {
-        // Simular ID de reserva
+        // Simular ID de reserva e intento
         rId = Math.floor(Math.random() * 1000) + 1;
+        cSecret = 'pi_mock_secret';
       } else {
         const data = await api.post('/reservas', { 
           viaje_id: selectedViaje.id, 
@@ -92,10 +119,17 @@ const Reservaciones = () => {
         if (data.status === 'success') {
           rId = data.reservacion.id;
           totalMonto = data.reservacion.total;
+
+          // Crear Intento de Pago en Stripe (Backend)
+          const intentData = await api.post('/reservas/crear-intento-pago', { 
+            reservacion_id: rId 
+          });
+          cSecret = intentData.clientSecret;
         }
       }
 
       setReservaId(rId);
+      setClientSecret(cSecret);
       setBookingStep('pago');
     } catch (err) {
       alert(err.message || 'Error al procesar la reserva.');
@@ -104,37 +138,25 @@ const Reservaciones = () => {
     }
   };
 
-  // Procesar pago en Stripe (simulado en frontend/backend)
-  const handleProcessPayment = async (e) => {
-    e.preventDefault();
-    if (!cardNumber || !cardExpiry || !cardCvv || !cardName) {
-      alert('Por favor completa todos los campos de tu tarjeta.');
-      return;
-    }
-
+  // Procesar éxito del pago de Stripe
+  const handlePaymentSuccess = async (paymentIntentId) => {
     try {
       setPaying(true);
 
       if (demoMode) {
-        // Espera simulada
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        await new Promise(resolve => setTimeout(resolve, 1000));
       } else {
-        // 1. Crear intento de pago en backend
-        const intentData = await api.post('/reservas/crear-intento-pago', { 
-          reservacion_id: reservaId 
-        });
-        
-        // 2. Simular aprobación y confirmar en backend
+        // Confirmar en backend
         await api.post('/reservas/confirmar-pago', {
           reservacion_id: reservaId,
-          paymentIntentId: intentData.paymentIntentId,
+          paymentIntentId: paymentIntentId,
           estadoPago: 'succeeded'
         });
       }
 
       setBookingStep('completado');
     } catch (err) {
-      alert(err.message || 'Error al procesar el pago.');
+      alert(err.message || 'Error al confirmar el pago en el servidor.');
     } finally {
       setPaying(false);
     }
@@ -143,10 +165,7 @@ const Reservaciones = () => {
   const handleCloseModal = () => {
     setSelectedViaje(null);
     setReservaId(null);
-    setCardName('');
-    setCardNumber('');
-    setCardExpiry('');
-    setCardCvv('');
+    setClientSecret('');
     setBookingStep('detalle');
   };
 
@@ -191,26 +210,39 @@ const Reservaciones = () => {
               return (
                 <div 
                   key={viaje.id}
-                  className="bg-white rounded-3xl overflow-hidden border border-slate-200/50 shadow-sm hover:shadow-xl transition-premium flex flex-col justify-between"
+                  className="bg-white rounded-3xl overflow-hidden border border-slate-200/50 shadow-sm hover:shadow-xl transition-premium flex flex-col justify-between group"
                 >
-                  <div className="p-6 sm:p-8 space-y-5">
+                  {/* Encabezado con Imagen */}
+                  <div className="relative h-48 sm:h-56 w-full shrink-0 overflow-hidden">
+                    <img 
+                      src={viaje.destino_imagen || 'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=600&q=80'} 
+                      alt={viaje.titulo}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-900/90 via-slate-900/40 to-transparent" />
                     
-                    {/* Encabezado del Tour */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-agua-600 uppercase tracking-widest">
-                          {viaje.destino_titulo}
-                        </span>
-                        <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                          isAgotado ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'
-                        }`}>
-                          {isAgotado ? 'Agotado' : `${viaje.cupo_disponible} Lugares libres`}
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-extrabold text-slate-900 font-sans leading-tight">
+                    {/* Etiqueta de Disponibilidad */}
+                    <div className="absolute top-4 right-4">
+                      <span className={`text-[10px] font-bold px-3 py-1.5 rounded-full shadow-sm backdrop-blur-sm ${
+                        isAgotado ? 'bg-red-500/90 text-white' : 'bg-green-500/90 text-white'
+                      }`}>
+                        {isAgotado ? 'Agotado' : `${viaje.cupo_disponible} Lugares libres`}
+                      </span>
+                    </div>
+
+                    {/* Título sobre la imagen */}
+                    <div className="absolute bottom-5 left-5 right-5 space-y-1">
+                      <span className="text-[10px] font-bold text-agua-300 uppercase tracking-widest drop-shadow-md">
+                        {viaje.destino_titulo}
+                      </span>
+                      <h3 className="text-xl font-extrabold text-white font-sans leading-tight drop-shadow-md">
                         {viaje.titulo}
                       </h3>
                     </div>
+                  </div>
+
+                  <div className="p-6 sm:px-8 sm:py-6 space-y-5 flex-grow bg-white">
+
 
                     {/* Descripción */}
                     <p className="text-sm text-slate-500 leading-relaxed font-light line-clamp-3">
@@ -338,87 +370,21 @@ const Reservaciones = () => {
             )}
 
             {/* Paso 2: Introducir datos tarjeta (Stripe) */}
-            {bookingStep === 'pago' && (
-              <form onSubmit={handleProcessPayment} className="p-6 overflow-y-auto space-y-5 flex-grow">
-                
-                {/* Indicador de Pago Seguro */}
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 flex items-center gap-2.5 text-xs text-blue-800">
-                  <ShieldCheck className="h-5 w-5 text-blue-600 shrink-0" />
-                  <span>Pago procesado de forma segura mediante <strong>Stripe Payments</strong>.</span>
-                </div>
-
-                <div className="space-y-4">
-                  {/* Tarjetahabiente */}
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Nombre en la tarjeta</label>
-                    <input
-                      type="text"
-                      required
-                      value={cardName}
-                      onChange={(e) => setCardName(e.target.value)}
-                      placeholder="Juan Pérez Miranda"
-                      className="w-full py-2.5 px-3 border border-slate-200 rounded-xl bg-white text-sm focus:outline-none focus:ring-2 focus:ring-eden-500"
-                    />
-                  </div>
-
-                  {/* Número Tarjeta */}
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Número de tarjeta</label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        required
-                        value={cardNumber}
-                        onChange={(e) => setCardNumber(e.target.value.replace(/\s?/g, '').replace(/(\d{4})/g, '$1 ').trim().substring(0, 19))}
-                        placeholder="4242 4242 4242 4242"
-                        className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl bg-white text-sm focus:outline-none focus:ring-2 focus:ring-eden-500"
-                      />
-                      <CreditCard className="absolute left-3 top-3 h-4.5 w-4.5 text-slate-400" />
-                    </div>
-                  </div>
-
-                  {/* Expiración y CVV */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Vencimiento</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="MM/AA"
-                        value={cardExpiry}
-                        onChange={(e) => setCardExpiry(e.target.value.replace(/[^0-9]/g, '').replace(/(\d{2})/, '$1/').substring(0, 5))}
-                        className="w-full py-2.5 px-3 border border-slate-200 rounded-xl bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-eden-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">CVC / CVV</label>
-                      <input
-                        type="password"
-                        required
-                        maxLength={3}
-                        value={cardCvv}
-                        onChange={(e) => setCardCvv(e.target.value.replace(/[^0-9]/g, ''))}
-                        placeholder="•••"
-                        className="w-full py-2.5 px-3 border border-slate-200 rounded-xl bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-eden-500"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Resumen Total Pago */}
-                <div className="border-t border-slate-100 pt-4 flex justify-between items-center text-sm">
-                  <span className="font-light text-slate-500">Monto total a debitar:</span>
-                  <span className="text-lg font-extrabold text-slate-900 font-sans">${(selectedViaje.precio * personas).toFixed(2)} MXN</span>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={paying}
-                  className="w-full bg-eden-600 hover:bg-eden-700 text-white font-semibold py-3 rounded-xl shadow-md transition-premium mt-4 flex items-center justify-center gap-2"
-                >
-                  {paying ? <Loader className="animate-spin h-5 w-5" /> : `Pagar $${(selectedViaje.precio * personas).toFixed(2)}`}
-                </button>
-              </form>
+            {bookingStep === 'pago' && clientSecret && (
+              <Elements stripe={stripePromise} options={{ clientSecret }}>
+                <StripePaymentForm 
+                  totalMonto={selectedViaje.precio * personas}
+                  clientSecret={clientSecret}
+                  onPaymentSuccess={handlePaymentSuccess}
+                />
+              </Elements>
+            )}
+            
+            {bookingStep === 'pago' && !clientSecret && (
+              <div className="p-16 flex flex-col items-center justify-center space-y-4 flex-grow">
+                 <Loader className="animate-spin h-10 w-10 text-eden-600" />
+                 <p className="text-sm text-slate-500 font-light">Iniciando pasarela de pago segura...</p>
+              </div>
             )}
 
             {/* Paso 3: Éxito */}

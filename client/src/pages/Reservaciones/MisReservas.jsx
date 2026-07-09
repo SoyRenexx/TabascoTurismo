@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { Calendar, Compass, CreditCard, Users, ArrowLeft, Loader, AlertTriangle } from 'lucide-react';
+import { Calendar, Compass, CreditCard, Users, ArrowLeft, Loader, AlertTriangle, X } from 'lucide-react';
+import { loadStripe } from '@stripe/stripe-js';
+import { Elements } from '@stripe/react-stripe-js';
+import StripePaymentForm from '../../components/StripePaymentForm';
+
+const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY || 'pk_test_mock_key');
 
 const MOCK_MIS_RESERVAS = [
   {
@@ -24,6 +29,10 @@ const MisReservas = () => {
   const [reservas, setReservas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [demoMode, setDemoMode] = useState(false);
+  
+  // Estado para el modal de completar pago
+  const [payingReserva, setPayingReserva] = useState(null);
+  const [clientSecret, setClientSecret] = useState('');
 
   useEffect(() => {
     const fetchReservas = async () => {
@@ -32,7 +41,9 @@ const MisReservas = () => {
         setLoading(true);
         const data = await api.get('/reservas/mis-reservas');
         if (data.status === 'success') {
-          setReservas(data.reservaciones);
+          // Filtrar para no mostrar las reservas que fueron canceladas en el pasado
+          const reservasActivas = data.reservaciones.filter(r => r.estado !== 'cancelada');
+          setReservas(reservasActivas);
           setDemoMode(false);
         } else {
           setReservas(MOCK_MIS_RESERVAS);
@@ -49,6 +60,60 @@ const MisReservas = () => {
 
     fetchReservas();
   }, [user]);
+
+  const handleCancel = async (id) => {
+    if (!window.confirm('¿Estás seguro de que deseas cancelar esta reservación pendiente?')) return;
+    try {
+      if (demoMode) {
+        // En lugar de cambiar el estado, la eliminamos de la vista
+        setReservas(reservas.filter(r => r.id !== id));
+        return;
+      }
+      const response = await api.patch(`/reservas/${id}/cancelar`);
+      if (response.status === 'success') {
+        // Desaparece la reserva de la lista
+        setReservas(reservas.filter(r => r.id !== id));
+      }
+    } catch (error) {
+      alert('Error al cancelar: ' + error.message);
+    }
+  };
+
+  const handleStartPayment = async (reserva) => {
+    try {
+      if (demoMode) {
+        setClientSecret('pi_mock_secret');
+      } else {
+        const intentData = await api.post('/reservas/crear-intento-pago', { 
+          reservacion_id: reserva.id 
+        });
+        setClientSecret(intentData.clientSecret);
+      }
+      setPayingReserva(reserva);
+    } catch (err) {
+      alert('Error al iniciar la pasarela de pago: ' + err.message);
+    }
+  };
+
+  const handlePaymentSuccess = async (paymentIntentId) => {
+    try {
+      if (!demoMode) {
+        await api.post('/reservas/confirmar-pago', {
+          reservacion_id: payingReserva.id,
+          paymentIntentId: paymentIntentId,
+          estadoPago: 'succeeded'
+        });
+      }
+      
+      // Actualizar UI
+      setReservas(reservas.map(r => r.id === payingReserva.id ? { ...r, estado: 'confirmada' } : r));
+      setPayingReserva(null);
+      setClientSecret('');
+      alert('¡Pago completado con éxito! Tu reserva está confirmada.');
+    } catch (err) {
+      alert('Error al confirmar el pago: ' + err.message);
+    }
+  };
 
   if (!user) {
     return (
@@ -164,23 +229,84 @@ const MisReservas = () => {
                   </div>
 
                   {/* Facturación y Pago */}
-                  <div className="text-left md:text-right shrink-0 border-t md:border-t-0 border-slate-100 pt-4 md:pt-0 w-full md:w-auto flex md:flex-col justify-between md:justify-center items-center md:items-end gap-2">
+                  <div className="text-left md:text-right shrink-0 border-t md:border-t-0 border-slate-100 pt-4 md:pt-0 w-full md:w-auto flex flex-col justify-between items-start md:items-end gap-2">
                     <div>
-                      <p className="text-[9px] text-slate-400 font-semibold uppercase tracking-wider">Monto Total Pagado</p>
+                      <p className="text-[9px] text-slate-400 font-semibold uppercase tracking-wider">Monto Total</p>
                       <span className="text-xl font-extrabold text-slate-800 font-sans">
                         ${parseFloat(reserva.total).toFixed(2)} <span className="text-xs font-normal text-slate-400">MXN</span>
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400 font-light">
-                      <CreditCard className="h-4 w-4" />
-                      <span>Pago Confirmado</span>
-                    </div>
+                    {reserva.estado === 'confirmada' ? (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400 font-light mt-1">
+                        <CreditCard className="h-4 w-4 text-green-500" />
+                        <span>Pago Confirmado</span>
+                      </div>
+                    ) : reserva.estado === 'pendiente' ? (
+                      <div className="flex gap-2 mt-2 w-full md:w-auto">
+                        <button 
+                          onClick={() => handleCancel(reserva.id)}
+                          className="bg-red-50 text-red-600 hover:bg-red-100 font-semibold py-1.5 px-3 rounded-lg text-xs transition-premium border border-red-200"
+                        >
+                          Cancelar
+                        </button>
+                        <button 
+                          onClick={() => handleStartPayment(reserva)}
+                          className="bg-eden-600 hover:bg-eden-700 text-white font-semibold py-1.5 px-3 rounded-lg text-xs shadow-sm transition-premium"
+                        >
+                          Completar Pago
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400 font-light mt-1">
+                        <X className="h-4 w-4 text-red-400" />
+                        <span>Cancelado</span>
+                      </div>
+                    )}
                   </div>
 
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Modal de Pago para Reservas Pendientes */}
+        {payingReserva && clientSecret && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white rounded-3xl overflow-hidden shadow-2xl max-w-md w-full flex flex-col border border-slate-100">
+              
+              <div className="bg-slate-50 p-6 border-b border-slate-100 flex justify-between items-center shrink-0">
+                <h3 className="font-extrabold text-slate-900 font-sans text-base">
+                  Completar Pago
+                </h3>
+                <button 
+                  onClick={() => {
+                    setPayingReserva(null);
+                    setClientSecret('');
+                  }}
+                  className="text-slate-400 hover:text-slate-600 font-semibold text-sm"
+                >
+                  Cerrar
+                </button>
+              </div>
+
+              <div className="p-6 bg-white space-y-4">
+                <div className="bg-slate-50 rounded-2xl p-4 text-sm text-slate-600 border border-slate-100">
+                  <p className="font-bold text-slate-800">{payingReserva.viaje_titulo}</p>
+                  <p className="font-light mt-1">Reserva #{payingReserva.id} — {payingReserva.cantidad_personas} Viajero(s)</p>
+                </div>
+                
+                <Elements stripe={stripePromise} options={{ clientSecret }}>
+                  <StripePaymentForm 
+                    totalMonto={payingReserva.total}
+                    clientSecret={clientSecret}
+                    onPaymentSuccess={handlePaymentSuccess}
+                  />
+                </Elements>
+              </div>
+              
+            </div>
           </div>
         )}
 

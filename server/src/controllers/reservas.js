@@ -9,11 +9,12 @@ const stripe = new Stripe(stripeKey);
 export const getViajes = async (req, res) => {
   const sql = `
     SELECT v.*, d.titulo as destino_titulo, d.ubicacion as destino_ubicacion,
+           (SELECT url_imagen FROM destinos_imagenes WHERE destino_id = d.id LIMIT 1) as destino_imagen,
            CAST(v.capacidad_maxima - COALESCE(SUM(r.cantidad_personas) FILTER (WHERE r.estado = 'confirmada'), 0) AS INT) as cupo_disponible
     FROM viajes v
     JOIN destinos d ON v.destino_id = d.id
     LEFT JOIN reservaciones r ON v.id = r.viaje_id
-    GROUP BY v.id, d.titulo, d.ubicacion
+    GROUP BY v.id, d.id, d.titulo, d.ubicacion
     ORDER BY v.fecha_salida ASC
   `;
 
@@ -244,6 +245,38 @@ export const getMisReservas = async (req, res) => {
     res.status(500).json({
       status: 'error',
       message: 'Error en el servidor al obtener tu historial de reservas.'
+    });
+  }
+};
+
+// Cancelar una reserva propia (solo si está pendiente)
+export const cancelarReservaUser = async (req, res) => {
+  const { id } = req.params;
+  const usuario_id = req.user.id;
+
+  try {
+    const result = await query(
+      "UPDATE reservaciones SET estado = 'cancelada' WHERE id = $1 AND usuario_id = $2 AND estado = 'pendiente' RETURNING *",
+      [id, usuario_id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'La reservación no fue encontrada, o ya no se encuentra en estado pendiente.'
+      });
+    }
+
+    res.json({
+      status: 'success',
+      message: 'Reservación cancelada con éxito.',
+      reservacion: result.rows[0]
+    });
+  } catch (error) {
+    console.error('Error al cancelar reserva por el usuario:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error en el servidor al intentar cancelar tu reserva.'
     });
   }
 };
