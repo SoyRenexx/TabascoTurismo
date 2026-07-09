@@ -359,8 +359,9 @@ const Portal = () => {
               
               <button
                 onClick={() => {
+                  const destId = selectedDestino.id;
                   setSelectedDestino(null);
-                  navigate('/reservaciones');
+                  navigate(`/reservaciones?destinoId=${destId}`);
                 }}
                 className="bg-eden-600 hover:bg-eden-700 text-white font-semibold text-sm py-2.5 px-6 rounded-full shadow-md transition-premium"
               >
